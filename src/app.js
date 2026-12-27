@@ -117,6 +117,13 @@ const SFX = {
   pew()    { tone(960, 0.11, 'square', 0.055, 0, 260); tone(1240, 0.08, 'sine', 0.04, 0.02, 420) },
   dodge()  { tone(320, 0.12, 'triangle', 0.07, 0, 880) },
   zzz()    { tone(330, 0.25, 'sine', 0.04, 0, 290) },
+  pop()    { tone(540, 0.06, 'sine', 0.09, 0, 1280) },
+  splat()  { tone(220, 0.18, 'sawtooth', 0.055, 0, 90); tone(140, 0.12, 'sine', 0.06, 0.05, 80) },
+  sulk()   { tone(360, 0.14, 'triangle', 0.06, 0, 240); tone(260, 0.18, 'triangle', 0.05, 0.12, 180) },
+  clap()   { tone(800, 0.05, 'triangle', 0.09, 0, 220); tone(620, 0.08, 'sine', 0.07, 0.05, 980) },
+  disco()  { tone(523, 0.09, 'triangle', 0.06, 0); tone(659, 0.09, 'triangle', 0.06, 0.1); tone(784, 0.1, 'triangle', 0.06, 0.2) },
+  dizzy()  { tone(440, 0.16, 'sine', 0.06, 0, 740); tone(740, 0.16, 'sine', 0.06, 0.14, 380) },
+  hug()    { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.14, 'sine', 0.06, i * 0.07)) },
 }
 
 // ============================================================
@@ -273,6 +280,11 @@ const PTEX = {
   panic:   makeEmojiTex('💦'),
   hands:   makeEmojiTex('🙌'),
   shock:   makeEmojiTex('😲'),
+  note:    makeEmojiTex('🎵'),
+  anger:   makeEmojiTex('💢'),
+  plead:   makeEmojiTex('🥺'),
+  dizzy:   makeEmojiTex('💫'),
+  boom:    makeEmojiTex('💥'),
 }
 
 const particles = []
@@ -319,7 +331,7 @@ const pet = {
   yaw: 0,
   tiltX: 0,
   tiltZ: 0,
-  state: 'idle', // idle | held | thrown | stunned | returning | eating | palm_sleep | scared | dodge
+  state: 'idle', // idle | held | thrown | stunned | returning | eating | palm_sleep | scared | dodge | rock | sulking | flip | freeze | dizzy | flop | splat | hug
   stateTimer: 0,
   bounces: 0,
   hopPhase: 0,
@@ -327,6 +339,8 @@ const pet = {
   targetScale: 1,
   curScale: 1,
   dodgeDir: 1,
+  flipAngle: 0,
+  splatPhase: 0,
   height: 1.25,
   ready: false,
 }
@@ -443,6 +457,16 @@ let dragSamples = []
 let heldPlaneZ = 0
 
 function doPetEffect() {
+  if (pet.state === 'sulking') {
+    pet.state = 'idle'
+    pet.yaw = 0
+    pet.hopPhase = 0.8
+    SFX.arrive()
+    burst(pet.pos.x, pet.pos.y + 1.08, pet.pos.z, 'heart', 4)
+    say('Chiikawa forgave you! 💖', 2.0)
+    updateHud()
+    return
+  }
   love = clamp(love + 2.4, 0, 100)
   pet.squash = 0.88
   pet.hopPhase = Math.max(pet.hopPhase, 0.55)
@@ -697,8 +721,32 @@ let handHoldingPet = false
 let handGrabSamples = []
 let handSleepZzzTimer = 0
 let handPanicTimer = 0
-const pews = [] // 2D glowing heart-laser shots
+let handDiscoTimer = 0
+let handSulkTimer = 0
+let handHeartTimer = 0
+let twirlAccum = 0
+let lastGestureCooldown = 0
+let discoOverlayAlpha = 0
+const pews = []
+const bubbles = [] // 2D soap bubbles blown from OK sign
 let muzzleFlash = 0
+
+function spawnBubble(hand) {
+  const W = handFxCanvas.width, H = handFxCanvas.height
+  const bx = hand.pinchPoint.x * W
+  const by = hand.pinchPoint.y * H
+  const pc = getPetScreenCenter()
+  const dx = pc.x - bx, dy = pc.y - by
+  const d = Math.max(1, Math.hypot(dx, dy))
+  bubbles.push({
+    x: bx, y: by,
+    vx: (dx / d) * 240 + (Math.random() - 0.5) * 60,
+    vy: (dy / d) * 240 - 40,
+    r: 18 + Math.random() * 10,
+    life: 2.2,
+  })
+  SFX.beep()
+}
 
 function fireFingerGun(hand) {
   const W = handFxCanvas.width, H = handFxCanvas.height
@@ -731,6 +779,47 @@ function drawHandOverlay(hand, dt) {
   const W = handFxCanvas.width, H = handFxCanvas.height
   ctx.clearRect(0, 0, W, H)
 
+  // Disco strobe wash during Rock gesture!
+  if (discoOverlayAlpha > 0.01) {
+    discoOverlayAlpha *= 0.92
+    const hue = (performance.now() * 0.18) % 360
+    ctx.fillStyle = `hsla(${hue}, 90%, 75%, ${discoOverlayAlpha * 0.28})`
+    ctx.fillRect(0, 0, W, H)
+  }
+
+  // Draw flying soap bubbles (OK sign)
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i]
+    b.x += b.vx * dt
+    b.y += (b.vy + Math.sin(performance.now() * 0.008 + i) * 30) * dt
+    b.life -= dt
+    const pc = getPetScreenCenter()
+    if (Math.hypot(b.x - pc.x, b.y - pc.y) < 62 && pet.ready) {
+      SFX.pop()
+      burst(pet.pos.x, pet.pos.y + 0.95, pet.pos.z, 'sparkle', 5)
+      pet.hopPhase = Math.max(pet.hopPhase, 0.55)
+      love = clamp(love + 3, 0, 100)
+      updateHud()
+      say('Pop! Chiikawa caught the bubble! ✨', 1.6)
+      bubbles.splice(i, 1)
+      continue
+    }
+    if (b.life <= 0) { bubbles.splice(i, 1); continue }
+    ctx.save()
+    const g = ctx.createRadialGradient(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.1, b.x, b.y, b.r)
+    g.addColorStop(0, 'rgba(255,255,255,0.92)')
+    g.addColorStop(0.6, 'rgba(185,235,255,0.45)')
+    g.addColorStop(1, 'rgba(255,190,235,0.75)')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.lineWidth = 2.5
+    ctx.stroke()
+    ctx.restore()
+  }
+
   // Draw flying heart-laser pews
   for (let i = pews.length - 1; i >= 0; i--) {
     const p = pews[i]
@@ -757,14 +846,17 @@ function drawHandOverlay(hand, dt) {
   if (muzzleFlash > 0) muzzleFlash = Math.max(0, muzzleFlash - dt)
   if (!hand) return
 
-  // Subtle pastel dots on fingertips
+  // Subtle pastel dots on fingertips (both hands!)
   ctx.save()
   ctx.fillStyle = 'rgba(255,255,255,0.65)'
-  ;[4, 8, 12, 16, 20].forEach(i => {
-    const p = hand.lm[i]
-    ctx.beginPath()
-    ctx.arc(p.x * W, p.y * H, 4.5, 0, Math.PI * 2)
-    ctx.fill()
+  const hList = hand.allHands || [hand.lm]
+  hList.forEach(hlm => {
+    ;[4, 8, 12, 16, 20].forEach(i => {
+      const p = hlm[i]
+      ctx.beginPath()
+      ctx.arc(p.x * W, p.y * H, 4.5, 0, Math.PI * 2)
+      ctx.fill()
+    })
   })
   ctx.restore()
 
@@ -871,15 +963,46 @@ function handleHandGestures(dt) {
       updateHud()
       SFX.throw()
     }
-    if (pet.state === 'palm_sleep' || pet.state === 'scared') {
+    if (pet.state === 'palm_sleep' || pet.state === 'scared' || pet.state === 'rock' || pet.state === 'freeze' || pet.state === 'hug') {
       pet.targetScale = 1
       pet.state = 'returning'
     }
-    gestureBadge.textContent = '✋ Show hand: pinch / palm / finger gun'
+    gestureBadge.textContent = '✋ Show hand: pinch / palm / gun / 🤘 / 👍 / 👎 / 👌 / ✊ / ☝️ / 🔄 / 👏 / 🫶'
     return
   }
 
+  if (lastGestureCooldown > 0) lastGestureCooldown -= dt
   const W = handFxCanvas.width, H = handFxCanvas.height
+
+  // --- Two-hand gestures ---
+  if (hand.gesture === 'clap') {
+    gestureBadge.textContent = '👏 Clap! Giant startled bunny-hop!'
+    if (pet.ready && pet.state !== 'held' && pet.state !== 'thrown') {
+      pet.state = 'thrown'
+      pet.bounces = 0
+      pet.vel.set((Math.random() - 0.5) * 1.4, 6.2, -0.4)
+      SFX.clap()
+      vibrate(28)
+      burst(pet.pos.x, pet.pos.y + 1.0, pet.pos.z, 'boom', 2)
+      burst(pet.pos.x, pet.pos.y + 1.1, pet.pos.z, 'shock', 1)
+      say('Boing!! Chiikawa jumped sky high! 😲', 1.9)
+    }
+    return
+  }
+  if (hand.gesture === 'heart') {
+    gestureBadge.textContent = '🫶 Heart! Big hug coming right at you! 💖'
+    if (pet.ready && pet.state !== 'held' && pet.state !== 'thrown') {
+      pet.state = 'hug'
+      pet.targetScale = 1.42
+      handHeartTimer -= dt
+      if (handHeartTimer <= 0) {
+        burst(pet.pos.x, pet.pos.y + 1.0, pet.pos.z, 'heart', 5)
+        SFX.hug()
+        handHeartTimer = 0.75
+      }
+    }
+    return
+  }
 
   if (hand.gesture === 'pinch') {
     gestureBadge.textContent = '🤏 Pinch — grab & throw Chiikawa!'
@@ -951,12 +1074,85 @@ function handleHandGestures(dt) {
           handPanicTimer = 0.65
         }
       }
-      if (hand.fired) {
-        fireFingerGun(hand)
+      if (hand.fired) fireFingerGun(hand)
+    } else if (hand.gesture === 'rock') {
+      gestureBadge.textContent = '🤘 Rock on! Mini-disco party! 🎵'
+      discoOverlayAlpha = 1
+      if (pet.ready && pet.state !== 'held' && pet.state !== 'thrown') {
+        pet.state = 'rock'
+        pet.targetScale = 1
+        handDiscoTimer -= dt
+        if (handDiscoTimer <= 0) {
+          spawnParticle(pet.pos.x + (Math.random() - 0.5) * 0.8, pet.pos.y + 1.15, pet.pos.z, 'note', { scale: 0.34, vy: 0.9 })
+          spawnParticle(pet.pos.x + (Math.random() - 0.5) * 0.8, pet.pos.y + 1.0, pet.pos.z, 'sparkle', { scale: 0.28, vy: 0.7 })
+          SFX.disco()
+          handDiscoTimer = 0.45
+        }
+      }
+    } else if (hand.gesture === 'thumbs_up') {
+      gestureBadge.textContent = '👍 Thumbs up! Happy flip! ⭐'
+      if (pet.ready && lastGestureCooldown <= 0 && pet.state !== 'held' && pet.state !== 'thrown') {
+        const wasSulking = pet.state === 'sulking'
+        pet.state = 'flip'
+        pet.flipAngle = 0
+        pet.stateTimer = 0.75
+        lastGestureCooldown = 1.1
+        SFX.arrive()
+        burst(pet.pos.x, pet.pos.y + 1.1, pet.pos.z, 'star', 6)
+        love = clamp(love + 5, 0, 100)
+        updateHud()
+        say(wasSulking ? 'Forgiven! Happy flip! ⭐' : 'Yay! Proud happy flip! ⭐', 1.9)
+      }
+    } else if (hand.gesture === 'thumbs_down') {
+      gestureBadge.textContent = '👎 Oh no! Chiikawa is sulking… show 👍 or pet!'
+      if (pet.ready && pet.state !== 'held' && pet.state !== 'thrown') {
+        if (pet.state !== 'sulking') SFX.sulk()
+        pet.state = 'sulking'
+        pet.targetScale = 1
+        handSulkTimer -= dt
+        if (handSulkTimer <= 0) {
+          spawnParticle(pet.pos.x + 0.22, pet.pos.y + 1.25, pet.pos.z, Math.random() > 0.5 ? 'anger' : 'plead', { scale: 0.32, vy: 0.4, life: 0.9 })
+          handSulkTimer = 0.95
+        }
+      }
+    } else if (hand.gesture === 'ok') {
+      gestureBadge.textContent = '👌 OK! Blowing soap bubbles!'
+      if (hand.spawnBubble) spawnBubble(hand)
+    } else if (hand.gesture === 'one') {
+      gestureBadge.textContent = '☝️ Freeze! Balancing on one foot!'
+      if (pet.ready && pet.state !== 'held' && pet.state !== 'thrown') {
+        pet.state = 'freeze'
+      }
+    } else if (hand.gesture === 'twirl') {
+      gestureBadge.textContent = '🔄 Spinning! Getting dizzy… 💫'
+      if (pet.ready && pet.state !== 'held' && pet.state !== 'thrown' && pet.state !== 'flop') {
+        pet.state = 'dizzy'
+        twirlAccum += dt
+        if (twirlAccum > 1.35) {
+          twirlAccum = 0
+          pet.state = 'flop'
+          pet.stateTimer = 1.6
+          SFX.dizzy()
+          burst(pet.pos.x, pet.pos.y + 1.2, pet.pos.z, 'dizzy', 3)
+          say('Whoa… so dizzy! 💫', 2.0)
+        }
+      }
+    } else if (hand.gesture === 'fist') {
+      gestureBadge.textContent = '✊ Fist bump! Incoming screen splat!'
+      if (pet.ready && lastGestureCooldown <= 0 && pet.state !== 'held' && pet.state !== 'thrown' && pet.state !== 'splat') {
+        pet.state = 'splat'
+        pet.splatPhase = 0
+        pet.stateTimer = 1.9
+        lastGestureCooldown = 2.4
+        SFX.splat()
+        vibrate(35)
+        burst(0, 1.0, 2.5, 'puff', 5)
+        say('SPLAT!! Right onto the screen! 😂', 2.1)
       }
     } else {
-      gestureBadge.textContent = '✋ Show hand: pinch / palm / finger gun'
-      if (pet.state === 'palm_sleep' || pet.state === 'scared') {
+      twirlAccum = Math.max(0, twirlAccum - dt * 0.5)
+      gestureBadge.textContent = '✋ Show hand: pinch / palm / gun / 🤘 / 👍 / 👎 / 👌 / ✊ / ☝️ / 🔄'
+      if (pet.state === 'palm_sleep' || pet.state === 'scared' || pet.state === 'rock' || pet.state === 'freeze' || pet.state === 'hug' || pet.state === 'dizzy') {
         pet.targetScale = 1
         pet.state = 'returning'
       }
@@ -1103,11 +1299,73 @@ function tick(now) {
           pet.state = 'returning'
         }
       }
+    } else if (pet.state === 'rock') {
+      setAnim('walk', 2.4)
+      extraY = Math.abs(Math.sin(t * 14)) * 0.32
+      pet.yaw += dt * 4.5
+      pet.tiltZ = Math.sin(t * 18) * 0.22
+    } else if (pet.state === 'sulking') {
+      setAnim('idle', 0.7)
+      pet.yaw = lerpAngle(pet.yaw, Math.PI, dt * 7) // Turns back to camera!
+      pet.tiltZ = Math.sin(t * 28) * 0.04
+      pet.tiltX = 0.12
+    } else if (pet.state === 'flip') {
+      setAnim('walk', 2.0)
+      pet.stateTimer -= dt
+      pet.flipAngle += dt * Math.PI * 2.7
+      pet.tiltX = pet.flipAngle
+      extraY = Math.sin(Math.max(0, pet.stateTimer / 0.75) * Math.PI) * 0.85
+      if (pet.stateTimer <= 0) {
+        pet.tiltX = 0
+        pet.state = 'idle'
+      }
+    } else if (pet.state === 'freeze') {
+      setAnim('idle', 0.05) // Frozen statue!
+      pet.yaw = lerpAngle(pet.yaw, 0.1, dt * 8)
+      pet.tiltZ = Math.sin(t * 5.2) * 0.18 // Hilarious balance wobble
+      extraY = 0.06
+    } else if (pet.state === 'dizzy') {
+      setAnim('walk', 2.6)
+      pet.yaw += dt * 13.5 // Spin like a top!
+      pet.tiltZ = 0.12
+      extraY = 0.08
+    } else if (pet.state === 'flop') {
+      setAnim('idle', 0.4)
+      pet.tiltZ = lerpAngle(pet.tiltZ, 1.35, dt * 7) // Flop on side!
+      pet.pos.y = 0.25
+      pet.stateTimer -= dt
+      if (pet.stateTimer <= 0) {
+        pet.pos.y = 0
+        pet.tiltZ = 0
+        pet.state = 'idle'
+      }
+    } else if (pet.state === 'splat') {
+      setAnim('idle', 0.5)
+      pet.stateTimer -= dt
+      pet.splatPhase += dt
+      pet.yaw = lerpAngle(pet.yaw, 0, dt * 10)
+      pet.tiltX = 0
+      pet.tiltZ = 0
+      // Fly straight at glass, flatten Z, then slowly slide down!
+      const tz = 2.65
+      pet.pos.z += (tz - pet.pos.z) * Math.min(1, dt * 11)
+      pet.pos.x += (0 - pet.pos.x) * Math.min(1, dt * 9)
+      const slideY = pet.splatPhase > 0.35 ? Math.max(-0.15, 0.72 - (pet.splatPhase - 0.35) * 0.55) : 0.72
+      pet.pos.y += (slideY - pet.pos.y) * Math.min(1, dt * 10)
+      if (pet.stateTimer <= 0) {
+        pet.state = 'returning'
+      }
+    } else if (pet.state === 'hug') {
+      setAnim('walk', 1.4)
+      pet.yaw = lerpAngle(pet.yaw, 0, dt * 8)
+      pet.pos.x += (0 - pet.pos.x) * Math.min(1, dt * 6)
+      pet.pos.z += (1.1 - pet.pos.z) * Math.min(1, dt * 5)
+      extraY = Math.abs(Math.sin(t * 7)) * 0.1
     }
 
     handleHandGestures(dt)
 
-    // Smooth scale & spring squash
+    // Smooth scale & spring squash (flatten Z when splatted against screen!)
     pet.curScale += (pet.targetScale - pet.curScale) * Math.min(1, dt * 8)
     pet.squash += (1 - pet.squash) * Math.min(1, dt * 10)
     if (pet.hopPhase > 0) {
@@ -1118,7 +1376,11 @@ function tick(now) {
     pet.root.position.set(pet.pos.x, pet.pos.y + extraY, pet.pos.z)
     pet.root.rotation.set(pet.tiltX, pet.yaw, pet.tiltZ)
     const inv = 1 / Math.sqrt(pet.squash)
-    pet.root.scale.set(inv * pet.curScale, pet.squash * pet.curScale, inv * pet.curScale)
+    if (pet.state === 'splat') {
+      pet.root.scale.set(1.22, 1.18, 0.28)
+    } else {
+      pet.root.scale.set(inv * pet.curScale, pet.squash * pet.curScale, inv * pet.curScale)
+    }
 
     blobShadow.position.set(pet.pos.x, 0.015, pet.pos.z)
     const shScale = clamp(1 - pet.pos.y * 0.16, 0.35, 1.05)
