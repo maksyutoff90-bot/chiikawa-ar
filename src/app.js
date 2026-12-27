@@ -685,7 +685,7 @@ gesturesBtn.addEventListener('click', async () => {
       gestureBadge.textContent = '✋ Loading hand tracking…'
       const ok = await handTracker.init()
       gestureBadge.textContent = ok
-        ? '✋ Show hand: pinch / palm / finger gun'
+        ? '✋ Show hand: palm / gun / 🤘 / 👍 / 👎 / 👌 / ✊ / ☝️ / 🔄 / 👏 / 🫶'
         : '✋ Hand tracking unavailable'
     }
   } else {
@@ -876,17 +876,7 @@ function drawHandOverlay(hand, dt) {
   })
   ctx.restore()
 
-  if (hand.gesture === 'pinch') {
-    const px = hand.pinchPoint.x * W, py = hand.pinchPoint.y * H
-    ctx.save()
-    ctx.strokeStyle = handHoldingPet ? '#ff6b9e' : 'rgba(255,255,255,0.9)'
-    ctx.lineWidth = 4
-    ctx.setLineDash([8, 6])
-    ctx.beginPath()
-    ctx.arc(px, py, handHoldingPet ? 34 : 26, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.restore()
-  } else if (hand.gesture === 'palm') {
+  if (hand.gesture === 'palm') {
     const px = hand.palmCenter.x * W, py = hand.palmCenter.y * H
     const grad = ctx.createRadialGradient(px, py, 8, px, py, 68)
     grad.addColorStop(0, 'rgba(255,245,250,0.75)')
@@ -960,30 +950,11 @@ function handleHandGestures(dt) {
   drawHandOverlay(hand, dt)
 
   if (!hand) {
-    if (handHoldingPet) {
-      handHoldingPet = false
-      // Release throw from hand!
-      let vx = 0, vy = 2.8
-      const now = performance.now()
-      const rec = handGrabSamples.filter(s => now - s.t < 180)
-      if (rec.length >= 2) {
-        const a = rec[0], b = rec[rec.length - 1]
-        const dtt = Math.max(0.02, (b.t - a.t) / 1000)
-        vx = clamp((b.x - a.x) / dtt * 0.85, -8, 8)
-        vy = clamp((b.y - a.y) / dtt * 0.72, 1.5, 8.8)
-      }
-      pet.vel.set(vx, vy, -clamp(Math.hypot(vx, vy) * 0.45, 0.8, 4.2))
-      pet.state = 'thrown'
-      pet.bounces = 0
-      throwsCount++
-      updateHud()
-      SFX.throw()
-    }
     if (pet.state === 'palm_sleep' || pet.state === 'scared' || pet.state === 'rock' || pet.state === 'freeze' || pet.state === 'hug') {
       pet.targetScale = 1
       pet.state = 'returning'
     }
-    gestureBadge.textContent = '✋ Show hand: pinch / palm / gun / 🤘 / 👍 / 👎 / 👌 / ✊ / ☝️ / 🔄 / 👏 / 🫶'
+    gestureBadge.textContent = '✋ Show hand: palm / gun / 🤘 / 👍 / 👎 / 👌 / ✊ / ☝️ / 🔄 / 👏 / 🫶'
     return
   }
 
@@ -1020,49 +991,7 @@ function handleHandGestures(dt) {
     return
   }
 
-  if (hand.gesture === 'pinch') {
-    gestureBadge.textContent = '🤏 Pinch — grab & throw Chiikawa!'
-    const px = hand.pinchPoint.x * W, py = hand.pinchPoint.y * H
-    const pt = screenToPlane(px, py, 0)
-    if (!handHoldingPet && pet.ready && pet.state !== 'thrown') {
-      const pc = getPetScreenCenter()
-      if (Math.hypot(px - pc.x, py - pc.y) < 120) {
-        handHoldingPet = true
-        pet.state = 'held'
-        pet.targetScale = 1
-        handGrabSamples = []
-        SFX.grab()
-        vibrate(20)
-      }
-    }
-    if (handHoldingPet) {
-      pet.tiltZ = clamp((pet.pos.x - pt.x) * 1.4, -0.45, 0.45)
-      pet.pos.x += (clamp(pt.x, -2.8, 2.8) - pet.pos.x) * 0.55
-      pet.pos.y += (clamp(pt.y - 0.45, 0.2, 2.8) - pet.pos.y) * 0.55
-      handGrabSamples.push({ x: pet.pos.x, y: pet.pos.y, t: performance.now() })
-      if (handGrabSamples.length > 8) handGrabSamples.shift()
-    }
-  } else {
-    if (handHoldingPet) {
-      handHoldingPet = false
-      let vx = 0, vy = 2.8
-      const now = performance.now()
-      const rec = handGrabSamples.filter(s => now - s.t < 180)
-      if (rec.length >= 2) {
-        const a = rec[0], b = rec[rec.length - 1]
-        const dtt = Math.max(0.02, (b.t - a.t) / 1000)
-        vx = clamp((b.x - a.x) / dtt * 0.85, -8, 8)
-        vy = clamp((b.y - a.y) / dtt * 0.72, 1.5, 8.8)
-      }
-      pet.vel.set(vx, vy, -clamp(Math.hypot(vx, vy) * 0.45, 0.8, 4.2))
-      pet.state = 'thrown'
-      pet.bounces = 0
-      throwsCount++
-      updateHud()
-      SFX.throw()
-    }
-
-    if (hand.gesture === 'palm') {
+  if (hand.gesture === 'palm') {
       gestureBadge.textContent = '✋ Open palm — Chiikawa is sleeping on your hand 💤'
       const px = hand.palmCenter.x * W, py = hand.palmCenter.y * H
       const pt = screenToPlane(px, py, 0)
@@ -1167,13 +1096,12 @@ function handleHandGestures(dt) {
       }
     } else {
       twirlAccum = Math.max(0, twirlAccum - dt * 0.5)
-      gestureBadge.textContent = '✋ Show hand: pinch / palm / gun / 🤘 / 👍 / 👎 / 👌 / ✊ / ☝️ / 🔄'
+      gestureBadge.textContent = '✋ Show hand: palm / gun / 🤘 / 👍 / 👎 / 👌 / ✊ / ☝️ / 🔄'
       if (pet.state === 'palm_sleep' || pet.state === 'scared' || pet.state === 'rock' || pet.state === 'freeze' || pet.state === 'hug' || pet.state === 'dizzy') {
         pet.targetScale = 1
         pet.state = 'returning'
       }
     }
-  }
 }
 
 // ============================================================

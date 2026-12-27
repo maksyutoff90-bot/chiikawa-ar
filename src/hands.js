@@ -1,4 +1,5 @@
-// Improved real-time 2-hand tracking & gesture detection via MediaPipe HandLandmarker
+// Supports: palm, gun (+flick), rock, thumbs_up, thumbs_down, ok, fist, one, twirl, clap, heart
+// (Pinch grab removed so fingers don't accidentally grab Chiikawa)
 // Enhancements:
 // - Majority-vote temporal smoothing (stops flickering between gestures)
 // - Pinch hysteresis (holds Chiikawa steadily while carrying!)
@@ -23,7 +24,6 @@ export class HandTracker {
     this.indexHistory = []
     this.gestureHistory = []
     this.stableGesture = 'idle'
-    this.pinchLocked = false
   }
 
   async init() {
@@ -77,7 +77,7 @@ export class HandTracker {
 
   smoothGesture(raw) {
     // Instant gestures bypass smoothing delay
-    if (raw === 'clap' || raw === 'pinch') {
+    if (raw === 'clap') {
       this.gestureHistory = [raw, raw, raw]
       this.stableGesture = raw
       return raw
@@ -115,7 +115,6 @@ export class HandTracker {
       this.indexHistory = []
       this.gestureHistory = []
       this.stableGesture = 'idle'
-      this.pinchLocked = false
       return null
     }
 
@@ -159,7 +158,6 @@ export class HandTracker {
       const idxTouch = dist(lm[8], h2[8])
       const thmTouch = dist(lm[4], h2[4])
       if (idxTouch < 0.14 && thmTouch < 0.14 && palmDist > 0.08) {
-        this.pinchLocked = false
         return {
           lm, allHands: hands, gesture: this.smoothGesture('heart'),
           fired: false, spawnBubble: false,
@@ -172,7 +170,6 @@ export class HandTracker {
       this.prevClapDist = palmDist
       if (palmDist < 0.24 && this.clapCooldown <= 0 && (closing || palmDist < 0.16)) {
         this.clapCooldown = 0.85
-        this.pinchLocked = false
         return {
           lm, allHands: hands, gesture: 'clap',
           fired: false, spawnBubble: false,
@@ -220,57 +217,45 @@ export class HandTracker {
       }
     }
 
-    // Pinch hysteresis: easier to keep holding once grabbed
-    const pinchEnter = 0.44
-    const pinchExit = 0.56
-    const isPinchingNow = this.pinchLocked ? pinchDist < pinchExit : pinchDist < pinchEnter
-
     let rawGesture = 'idle'
     let fired = false
     let spawnBubble = false
 
     if (pinchDist < 0.44 && middleExt && (ringExt || pinkyExt)) {
-      this.pinchLocked = false
       rawGesture = 'ok'
       if (this.bubbleCooldown <= 0) {
         spawnBubble = true
         this.bubbleCooldown = 0.65
       }
-    } else if (isPinchingNow && !middleExt) {
-      this.pinchLocked = true
-      rawGesture = 'pinch'
-    } else {
-      this.pinchLocked = false
-      if (indexExt && pinkyExt && !middleExt && !ringExt) {
-        rawGesture = 'rock'
-      } else if (allCurled && thumbDY < -0.28 && Math.abs(thumbDY) > thumbDX * 0.85) {
-        rawGesture = 'thumbs_up'
-      } else if (allCurled && thumbDY > 0.28 && Math.abs(thumbDY) > thumbDX * 0.85) {
-        rawGesture = 'thumbs_down'
-      } else if (indexExt && !middleExt && !ringExt && !pinkyExt) {
-        if (isTwirling) {
-          rawGesture = 'twirl'
+    } else if (indexExt && pinkyExt && !middleExt && !ringExt) {
+      rawGesture = 'rock'
+    } else if (allCurled && thumbDY < -0.28 && Math.abs(thumbDY) > thumbDX * 0.85) {
+      rawGesture = 'thumbs_up'
+    } else if (allCurled && thumbDY > 0.28 && Math.abs(thumbDY) > thumbDX * 0.85) {
+      rawGesture = 'thumbs_down'
+    } else if (indexExt && !middleExt && !ringExt && !pinkyExt) {
+      if (isTwirling) {
+        rawGesture = 'twirl'
+      } else {
+        const idxDx = lm[8].x - lm[5].x
+        const idxDy = lm[8].y - lm[5].y
+        const pointingUp = idxDy < -handSize * 0.52 && Math.abs(idxDx) < Math.abs(idxDy) * 0.62
+        if (pointingUp) {
+          rawGesture = 'one'
         } else {
-          const idxDx = lm[8].x - lm[5].x
-          const idxDy = lm[8].y - lm[5].y
-          const pointingUp = idxDy < -handSize * 0.52 && Math.abs(idxDx) < Math.abs(idxDy) * 0.62
-          if (pointingUp) {
-            rawGesture = 'one'
-          } else {
-            rawGesture = 'gun'
-            const thumbVel = this.prevThumbY !== null ? (lm[4].y - this.prevThumbY) / Math.max(0.01, dt) : 0
-            const indexVel = this.prevIndexY !== null ? (this.prevIndexY - lm[8].y) / Math.max(0.01, dt) : 0
-            if (this.triggerCooldown <= 0 && (thumbVel > 0.6 || indexVel > 0.78 || thumbUpDist < 0.44)) {
-              fired = true
-              this.triggerCooldown = 0.5
-            }
+          rawGesture = 'gun'
+          const thumbVel = this.prevThumbY !== null ? (lm[4].y - this.prevThumbY) / Math.max(0.01, dt) : 0
+          const indexVel = this.prevIndexY !== null ? (this.prevIndexY - lm[8].y) / Math.max(0.01, dt) : 0
+          if (this.triggerCooldown <= 0 && (thumbVel > 0.6 || indexVel > 0.78 || thumbUpDist < 0.44)) {
+            fired = true
+            this.triggerCooldown = 0.5
           }
         }
-      } else if (allCurled) {
-        rawGesture = 'fist'
-      } else if (indexExt && middleExt && ringExt && pinkyExt) {
-        rawGesture = 'palm'
       }
+    } else if (allCurled) {
+      rawGesture = 'fist'
+    } else if (indexExt && middleExt && ringExt && pinkyExt) {
+      rawGesture = 'palm'
     }
 
     this.prevThumbY = lm[4].y
