@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { HandTracker } from './hands.js'
 
 // ============================================================
 // Chiikawa AR — Pet, Hand-Feed, Grab & Throw (Returns!)
@@ -16,6 +17,11 @@ const $ = id => document.getElementById(id)
 const videoEl = $('camVideo')
 const stageEl = $('stage')
 const fallbackBg = $('fallbackBg')
+const handFxCanvas = $('handFx')
+const handFxCtx = handFxCanvas.getContext('2d')
+const gestureBadge = $('gestureBadge')
+const gesturesBtn = $('gesturesBtn')
+const flipCamBtn = $('flipCamBtn')
 const loadingEl = $('loading')
 const statusMsg = $('statusMsg')
 const startOverlay = $('startOverlay')
@@ -40,6 +46,9 @@ let mode = 'grab' // 'pet' | 'feed' | 'grab'
 let selectedFood = FOODS[0]
 let camActive = false
 let camStream = null
+let facingMode = 'environment'
+let gesturesEnabled = true
+const handTracker = new HandTracker()
 let muted = false
 let love = 80
 let hunger = 78
@@ -105,29 +114,48 @@ const SFX = {
   throw()  { tone(520, 0.16, 'triangle', 0.07, 0, 240) },
   boing()  { tone(190, 0.14, 'sine', 0.1, 0, 340); tone(260, 0.1, 'sine', 0.06, 0.08, 210) },
   arrive() { tone(587, 0.1, 'sine', 0.07, 0); tone(784, 0.14, 'triangle', 0.07, 0.09) },
+  pew()    { tone(960, 0.11, 'square', 0.055, 0, 260); tone(1240, 0.08, 'sine', 0.04, 0.02, 420) },
+  dodge()  { tone(320, 0.12, 'triangle', 0.07, 0, 880) },
+  zzz()    { tone(330, 0.25, 'sine', 0.04, 0, 290) },
 }
 
 // ============================================================
 // Camera AR Backdrop
 // ============================================================
-async function startCamera() {
+async function startCamera(nextFacing = facingMode) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     say('Камера недоступна — включён уютный фон 🌳', 3.0)
     useFallbackBg()
     return false
   }
+  if (camStream) {
+    camStream.getTracks().forEach(t => t.stop())
+    camStream = null
+  }
+  facingMode = nextFacing
   try {
     camStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     })
     videoEl.srcObject = camStream
     await videoEl.play()
     camActive = true
     videoEl.hidden = false
+    videoEl.classList.toggle('mirror', facingMode === 'user')
     fallbackBg.classList.add('hidden')
     camToggleBtn.textContent = '📷 AR'
-    say('AR включён! Погладь, покорми или брось Чиикаву 💖', 3.2)
+    flipCamBtn.hidden = false
+    if (gesturesEnabled && !handTracker.ready && !handTracker.loading) {
+      gestureBadge.hidden = false
+      gestureBadge.textContent = '✋ Загружаю трекинг рук…'
+      handTracker.init().then(ok => {
+        gestureBadge.textContent = ok
+          ? '✋ Покажи руку: щипок / ладонь / пистолетик'
+          : '✋ Трекинг рук недоступен'
+      })
+    }
+    say('AR включён! Покажи руку в камеру или играй тапом 💖', 3.2)
     return true
   } catch (_) {
     say('Нет доступа к камере — включён уютный фон 🌳', 3.0)
@@ -143,6 +171,9 @@ function stopCamera() {
   }
   camActive = false
   videoEl.hidden = true
+  flipCamBtn.hidden = true
+  gestureBadge.hidden = true
+  handFxCtx.clearRect(0, 0, handFxCanvas.width, handFxCanvas.height)
   useFallbackBg()
 }
 
@@ -175,6 +206,8 @@ function resize() {
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
+  handFxCanvas.width = w
+  handFxCanvas.height = h
 }
 resize()
 new ResizeObserver(resize).observe(stageEl)
@@ -236,6 +269,10 @@ const PTEX = {
   sparkle: makeEmojiTex('✨'),
   crumb:   makeEmojiTex('🍓'),
   puff:    makeEmojiTex('☁️'),
+  zzz:     makeEmojiTex('💤'),
+  panic:   makeEmojiTex('💦'),
+  hands:   makeEmojiTex('🙌'),
+  shock:   makeEmojiTex('😲'),
 }
 
 const particles = []
@@ -282,11 +319,14 @@ const pet = {
   yaw: 0,
   tiltX: 0,
   tiltZ: 0,
-  state: 'idle', // idle | held | thrown | stunned | returning | eating
+  state: 'idle', // idle | held | thrown | stunned | returning | eating | palm_sleep | scared | dodge
   stateTimer: 0,
   bounces: 0,
   hopPhase: 0,
   squash: 1,
+  targetScale: 1,
+  curScale: 1,
+  dodgeDir: 1,
   height: 1.25,
   ready: false,
 }
@@ -606,6 +646,31 @@ camToggleBtn.addEventListener('click', async () => {
   else await startCamera()
 })
 
+flipCamBtn.addEventListener('click', async () => {
+  ensureAudio()
+  await startCamera(facingMode === 'environment' ? 'user' : 'environment')
+})
+
+gesturesBtn.addEventListener('click', async () => {
+  ensureAudio()
+  gesturesEnabled = !gesturesEnabled
+  gesturesBtn.textContent = gesturesEnabled ? '✋ Жесты' : '✋ Выкл'
+  if (gesturesEnabled && camActive) {
+    gestureBadge.hidden = false
+    if (!handTracker.ready && !handTracker.loading) {
+      gestureBadge.textContent = '✋ Загружаю трекинг рук…'
+      const ok = await handTracker.init()
+      gestureBadge.textContent = ok
+        ? '✋ Покажи руку: щипок / ладонь / пистолетик'
+        : '✋ Трекинг рук недоступен'
+    }
+  } else {
+    gestureBadge.hidden = true
+    handFxCtx.clearRect(0, 0, handFxCanvas.width, handFxCanvas.height)
+  }
+  SFX.beep()
+})
+
 muteBtn.addEventListener('click', () => {
   muted = !muted
   muteBtn.textContent = muted ? '🔇' : '🔊'
@@ -624,6 +689,280 @@ centerBtn.addEventListener('click', () => {
   SFX.arrive()
   say('Чиикава снова прямо перед тобой! ✨', 1.8)
 })
+
+// ============================================================
+// Hand Gesture FX (Cartoon Pistol, Palm Pillow, Laser Pews)
+// ============================================================
+let handHoldingPet = false
+let handGrabSamples = []
+let handSleepZzzTimer = 0
+let handPanicTimer = 0
+const pews = [] // 2D glowing heart-laser shots
+let muzzleFlash = 0
+
+function fireFingerGun(hand) {
+  const W = handFxCanvas.width, H = handFxCanvas.height
+  const mx = hand.indexTip.x * W
+  const my = hand.indexTip.y * H
+  const dx = Math.cos(hand.gunAngle)
+  const dy = Math.sin(hand.gunAngle)
+  pews.push({ x: mx, y: my, vx: dx * 980, vy: dy * 980, life: 0.7 })
+  muzzleFlash = 0.16
+  SFX.pew()
+  vibrate(18)
+
+  // Chiikawa ALWAYS hilariously dodges every shot!
+  if (pet.ready && pet.state !== 'held' && pet.state !== 'thrown') {
+    const dir = pet.pos.x > 0.6 ? -1 : (pet.pos.x < -0.6 ? 1 : (Math.random() > 0.5 ? 1 : -1))
+    pet.dodgeDir = dir
+    pet.state = 'dodge'
+    pet.stateTimer = 0.55
+    pet.vel.set(dir * 3.8, 3.6, -0.3)
+    pet.bounces = 0
+    SFX.dodge()
+    burst(pet.pos.x, pet.pos.y + 1.05, pet.pos.z, 'shock', 1)
+    burst(pet.pos.x, pet.pos.y + 0.3, pet.pos.z, 'puff', 3)
+    say('Вжух! Чиикава увернулся! 😲💨', 1.6)
+  }
+}
+
+function drawHandOverlay(hand, dt) {
+  const ctx = handFxCtx
+  const W = handFxCanvas.width, H = handFxCanvas.height
+  ctx.clearRect(0, 0, W, H)
+
+  // Draw flying heart-laser pews
+  for (let i = pews.length - 1; i >= 0; i--) {
+    const p = pews[i]
+    p.x += p.vx * dt
+    p.y += p.vy * dt
+    p.life -= dt
+    if (p.life <= 0) { pews.splice(i, 1); continue }
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate(Math.atan2(p.vy, p.vx))
+    ctx.fillStyle = '#ff5c99'
+    ctx.shadowColor = '#ff8fab'
+    ctx.shadowBlur = 16
+    ctx.beginPath()
+    ctx.roundRect(-24, -6, 48, 12, 6)
+    ctx.fill()
+    ctx.fillStyle = '#fff'
+    ctx.beginPath()
+    ctx.roundRect(-14, -3, 28, 6, 3)
+    ctx.fill()
+    ctx.restore()
+  }
+
+  if (muzzleFlash > 0) muzzleFlash = Math.max(0, muzzleFlash - dt)
+  if (!hand) return
+
+  // Subtle pastel dots on fingertips
+  ctx.save()
+  ctx.fillStyle = 'rgba(255,255,255,0.65)'
+  ;[4, 8, 12, 16, 20].forEach(i => {
+    const p = hand.lm[i]
+    ctx.beginPath()
+    ctx.arc(p.x * W, p.y * H, 4.5, 0, Math.PI * 2)
+    ctx.fill()
+  })
+  ctx.restore()
+
+  if (hand.gesture === 'pinch') {
+    const px = hand.pinchPoint.x * W, py = hand.pinchPoint.y * H
+    ctx.save()
+    ctx.strokeStyle = handHoldingPet ? '#ff6b9e' : 'rgba(255,255,255,0.9)'
+    ctx.lineWidth = 4
+    ctx.setLineDash([8, 6])
+    ctx.beginPath()
+    ctx.arc(px, py, handHoldingPet ? 34 : 26, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  } else if (hand.gesture === 'palm') {
+    const px = hand.palmCenter.x * W, py = hand.palmCenter.y * H
+    const grad = ctx.createRadialGradient(px, py, 8, px, py, 68)
+    grad.addColorStop(0, 'rgba(255,245,250,0.75)')
+    grad.addColorStop(0.6, 'rgba(255,190,220,0.35)')
+    grad.addColorStop(1, 'rgba(255,190,220,0)')
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.arc(px, py, 68, 0, Math.PI * 2)
+    ctx.fill()
+  } else if (hand.gesture === 'gun') {
+    // Cute pastel cartoon heart-blaster anchored to your hand!
+    const bx = hand.indexMcp.x * W
+    const by = hand.indexMcp.y * H
+    const len = Math.max(82, hand.handSize * Math.min(W, H) * 0.95)
+    ctx.save()
+    ctx.translate(bx, by)
+    ctx.rotate(hand.gunAngle)
+    if (Math.cos(hand.gunAngle) < 0) ctx.scale(1, -1)
+
+    // Grip
+    ctx.fillStyle = '#a98cff'
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.roundRect(-len * 0.24, -len * 0.04, len * 0.26, len * 0.44, 12)
+    ctx.fill()
+    ctx.stroke()
+
+    // Barrel
+    ctx.fillStyle = '#ff85b3'
+    ctx.beginPath()
+    ctx.roundRect(-len * 0.22, -len * 0.18, len * 0.98, len * 0.28, 14)
+    ctx.fill()
+    ctx.stroke()
+
+    // Gold stripe & muzzle nozzle
+    ctx.fillStyle = '#ffe066'
+    ctx.beginPath()
+    ctx.roundRect(len * 0.02, -len * 0.11, len * 0.48, len * 0.1, 6)
+    ctx.fill()
+    ctx.fillStyle = '#fff'
+    ctx.beginPath()
+    ctx.roundRect(len * 0.72, -len * 0.15, len * 0.11, len * 0.22, 5)
+    ctx.fill()
+
+    // Heart emblem
+    ctx.font = `${Math.round(len * 0.24)}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('💖', len * 0.24, -len * 0.04)
+
+    // Muzzle flash
+    if (muzzleFlash > 0) {
+      ctx.fillStyle = '#fff3a8'
+      ctx.shadowColor = '#ff6b9e'
+      ctx.shadowBlur = 24
+      ctx.beginPath()
+      ctx.arc(len * 0.9, -len * 0.04, len * 0.22 * (muzzleFlash / 0.16), 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}
+
+function handleHandGestures(dt) {
+  if (!camActive || !gesturesEnabled || !handTracker.ready) {
+    drawHandOverlay(null, dt)
+    return
+  }
+  const hand = handTracker.detect(videoEl, facingMode === 'user', dt)
+  drawHandOverlay(hand, dt)
+
+  if (!hand) {
+    if (handHoldingPet) {
+      handHoldingPet = false
+      // Release throw from hand!
+      let vx = 0, vy = 2.8
+      const now = performance.now()
+      const rec = handGrabSamples.filter(s => now - s.t < 180)
+      if (rec.length >= 2) {
+        const a = rec[0], b = rec[rec.length - 1]
+        const dtt = Math.max(0.02, (b.t - a.t) / 1000)
+        vx = clamp((b.x - a.x) / dtt * 0.85, -8, 8)
+        vy = clamp((b.y - a.y) / dtt * 0.72, 1.5, 8.8)
+      }
+      pet.vel.set(vx, vy, -clamp(Math.hypot(vx, vy) * 0.45, 0.8, 4.2))
+      pet.state = 'thrown'
+      pet.bounces = 0
+      throwsCount++
+      updateHud()
+      SFX.throw()
+    }
+    if (pet.state === 'palm_sleep' || pet.state === 'scared') {
+      pet.targetScale = 1
+      pet.state = 'returning'
+    }
+    gestureBadge.textContent = '✋ Покажи руку: щипок / ладонь / пистолетик'
+    return
+  }
+
+  const W = handFxCanvas.width, H = handFxCanvas.height
+
+  if (hand.gesture === 'pinch') {
+    gestureBadge.textContent = '🤏 Щипок — возьми и брось Чиикаву!'
+    const px = hand.pinchPoint.x * W, py = hand.pinchPoint.y * H
+    const pt = screenToPlane(px, py, 0)
+    if (!handHoldingPet && pet.ready && pet.state !== 'thrown') {
+      const pc = getPetScreenCenter()
+      if (Math.hypot(px - pc.x, py - pc.y) < 120) {
+        handHoldingPet = true
+        pet.state = 'held'
+        pet.targetScale = 1
+        handGrabSamples = []
+        SFX.grab()
+        vibrate(20)
+      }
+    }
+    if (handHoldingPet) {
+      pet.tiltZ = clamp((pet.pos.x - pt.x) * 1.4, -0.45, 0.45)
+      pet.pos.x += (clamp(pt.x, -2.8, 2.8) - pet.pos.x) * 0.55
+      pet.pos.y += (clamp(pt.y - 0.45, 0.2, 2.8) - pet.pos.y) * 0.55
+      handGrabSamples.push({ x: pet.pos.x, y: pet.pos.y, t: performance.now() })
+      if (handGrabSamples.length > 8) handGrabSamples.shift()
+    }
+  } else {
+    if (handHoldingPet) {
+      handHoldingPet = false
+      let vx = 0, vy = 2.8
+      const now = performance.now()
+      const rec = handGrabSamples.filter(s => now - s.t < 180)
+      if (rec.length >= 2) {
+        const a = rec[0], b = rec[rec.length - 1]
+        const dtt = Math.max(0.02, (b.t - a.t) / 1000)
+        vx = clamp((b.x - a.x) / dtt * 0.85, -8, 8)
+        vy = clamp((b.y - a.y) / dtt * 0.72, 1.5, 8.8)
+      }
+      pet.vel.set(vx, vy, -clamp(Math.hypot(vx, vy) * 0.45, 0.8, 4.2))
+      pet.state = 'thrown'
+      pet.bounces = 0
+      throwsCount++
+      updateHud()
+      SFX.throw()
+    }
+
+    if (hand.gesture === 'palm') {
+      gestureBadge.textContent = '✋ Ладонь — Чиикава уснул на твоей руке 💤'
+      const px = hand.palmCenter.x * W, py = hand.palmCenter.y * H
+      const pt = screenToPlane(px, py, 0)
+      if (pet.ready && pet.state !== 'thrown' && pet.state !== 'held') {
+        pet.state = 'palm_sleep'
+        pet.targetScale = 0.72
+        pet.pos.x += (clamp(pt.x, -2.5, 2.5) - pet.pos.x) * Math.min(1, dt * 6)
+        pet.pos.y += (clamp(pt.y - 0.08, 0.05, 2.4) - pet.pos.y) * Math.min(1, dt * 6)
+        pet.pos.z += (0 - pet.pos.z) * Math.min(1, dt * 6)
+        handSleepZzzTimer -= dt
+        if (handSleepZzzTimer <= 0) {
+          spawnParticle(pet.pos.x + 0.2, pet.pos.y + 0.88, pet.pos.z, 'zzz', { scale: 0.34, vy: 0.55, vx: 0.18, life: 1.5 })
+          handSleepZzzTimer = 1.05
+        }
+      }
+    } else if (hand.gesture === 'gun') {
+      gestureBadge.textContent = '👉 Пистолетик! Дёрни пальцем, чтобы выстрелить!'
+      if (pet.ready && pet.state !== 'thrown' && pet.state !== 'held' && pet.state !== 'dodge') {
+        pet.state = 'scared'
+        pet.targetScale = 1
+        handPanicTimer -= dt
+        if (handPanicTimer <= 0) {
+          spawnParticle(pet.pos.x, pet.pos.y + 1.28, pet.pos.z, 'hands', { scale: 0.34, vy: 0.35, life: 0.7 })
+          spawnParticle(pet.pos.x + (Math.random() > 0.5 ? 0.35 : -0.35), pet.pos.y + 0.95, pet.pos.z, 'panic', { scale: 0.24, vy: 0.5, life: 0.65 })
+          handPanicTimer = 0.65
+        }
+      }
+      if (hand.fired) {
+        fireFingerGun(hand)
+      }
+    } else {
+      gestureBadge.textContent = '✋ Покажи руку: щипок / ладонь / пистолетик'
+      if (pet.state === 'palm_sleep' || pet.state === 'scared') {
+        pet.targetScale = 1
+        pet.state = 'returning'
+      }
+    }
+  }
+}
 
 // ============================================================
 // Main Loop
@@ -738,9 +1077,38 @@ function tick(now) {
       if (pet.stateTimer <= 0) {
         pet.state = 'idle'
       }
+    } else if (pet.state === 'palm_sleep') {
+      setAnim('idle', 0.5)
+      pet.yaw = lerpAngle(pet.yaw, 0.25, dt * 4)
+      pet.tiltX = lerpAngle(pet.tiltX, -0.1, dt * 4)
+      pet.tiltZ = lerpAngle(pet.tiltZ, 0.22, dt * 4)
+    } else if (pet.state === 'scared') {
+      setAnim('idle', 0.8)
+      pet.yaw = lerpAngle(pet.yaw, 0, dt * 8)
+      pet.tiltZ = Math.sin(t * 36) * 0.09
+      extraY = Math.abs(Math.sin(t * 12)) * 0.05
+    } else if (pet.state === 'dodge') {
+      setAnim('walk', 2.2)
+      pet.vel.y -= 15.0 * dt
+      pet.pos.addScaledVector(pet.vel, dt)
+      pet.pos.x = clamp(pet.pos.x, -2.8, 2.8)
+      pet.tiltZ = -pet.dodgeDir * 0.35
+      pet.yaw = lerpAngle(pet.yaw, pet.dodgeDir * 0.5, dt * 10)
+      if (pet.pos.y <= 0) {
+        pet.pos.y = 0
+        pet.vel.set(0, 0, 0)
+        pet.tiltZ = 0
+        pet.stateTimer -= dt
+        if (pet.stateTimer <= 0) {
+          pet.state = 'returning'
+        }
+      }
     }
 
-    // Spring squash back to 1
+    handleHandGestures(dt)
+
+    // Smooth scale & spring squash
+    pet.curScale += (pet.targetScale - pet.curScale) * Math.min(1, dt * 8)
     pet.squash += (1 - pet.squash) * Math.min(1, dt * 10)
     if (pet.hopPhase > 0) {
       pet.hopPhase = Math.max(0, pet.hopPhase - dt * 2.4)
@@ -750,7 +1118,7 @@ function tick(now) {
     pet.root.position.set(pet.pos.x, pet.pos.y + extraY, pet.pos.z)
     pet.root.rotation.set(pet.tiltX, pet.yaw, pet.tiltZ)
     const inv = 1 / Math.sqrt(pet.squash)
-    pet.root.scale.set(inv, pet.squash, inv)
+    pet.root.scale.set(inv * pet.curScale, pet.squash * pet.curScale, inv * pet.curScale)
 
     blobShadow.position.set(pet.pos.x, 0.015, pet.pos.z)
     const shScale = clamp(1 - pet.pos.y * 0.16, 0.35, 1.05)
