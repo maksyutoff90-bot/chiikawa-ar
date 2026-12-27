@@ -33,6 +33,7 @@ const centerBtn = $('centerBtn')
 const loveEl = $('loveEl')
 const hungerEl = $('hungerEl')
 const throwsEl = $('throwsEl')
+const koEl = $('koEl')
 const feedTray = $('feedTray')
 const foodGhost = $('foodGhost')
 const grabRing = $('grabRing')
@@ -124,6 +125,9 @@ const SFX = {
   disco()  { tone(523, 0.09, 'triangle', 0.06, 0); tone(659, 0.09, 'triangle', 0.06, 0.1); tone(784, 0.1, 'triangle', 0.06, 0.2) },
   dizzy()  { tone(440, 0.16, 'sine', 0.06, 0, 740); tone(740, 0.16, 'sine', 0.06, 0.14, 380) },
   hug()    { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.14, 'sine', 0.06, i * 0.07)) },
+  bonk()   { tone(280, 0.09, 'triangle', 0.11, 0, 110); tone(520, 0.07, 'sine', 0.06, 0.04, 180) },
+  laser()  { tone(1180, 0.18, 'sawtooth', 0.05, 0, 210); tone(880, 0.14, 'square', 0.03, 0.02, 160) },
+  boom()   { tone(140, 0.28, 'sawtooth', 0.09, 0, 38); tone(95, 0.32, 'triangle', 0.1, 0.03, 30) },
 }
 
 // ============================================================
@@ -416,6 +420,19 @@ new GLTFLoader().load(
 const raycaster = new THREE.Raycaster()
 const pointerNDC = new THREE.Vector2()
 
+function getPetEyesScreen() {
+  const leftEye = new THREE.Vector3(pet.pos.x - 0.16, pet.pos.y + 0.82, pet.pos.z + 0.45)
+  const rightEye = new THREE.Vector3(pet.pos.x + 0.16, pet.pos.y + 0.82, pet.pos.z + 0.45)
+  leftEye.project(camera)
+  rightEye.project(camera)
+  const rect = renderer.domElement.getBoundingClientRect()
+  const toScr = v => ({
+    x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+    y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
+  })
+  return { left: toScr(leftEye), right: toScr(rightEye) }
+}
+
 function getPetScreenCenter() {
   const v = new THREE.Vector3(pet.pos.x, pet.pos.y + 0.65, pet.pos.z)
   v.project(camera)
@@ -483,6 +500,16 @@ function doPetEffect() {
 renderer.domElement.addEventListener('pointerdown', e => {
   ensureAudio()
   if (!pet.ready) return
+
+  // Tap a buzzing mosquito to make Chiikawa attack it immediately!
+  if (bugsActive) {
+    const hitBug = mosquitoes.find(m => m.alive && Math.hypot(e.clientX - m.x, e.clientY - m.y) < 48)
+    if (hitBug) {
+      performBugAttack(hitBug)
+      return
+    }
+  }
+
   if (!hitPet(e.clientX, e.clientY)) return
 
   pointerActive = true
@@ -645,9 +672,10 @@ function setMode(next) {
   mode = next
   modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === next))
   feedTray.hidden = next !== 'feed'
+  setBugsActive(next === 'protect')
   if (next === 'pet') say('Stroke across Chiikawa to pet! 💖', 2.2)
   else if (next === 'feed') say('Drag a treat to Chiikawa’s mouth! 🍓', 2.4)
-  else say('Pick up & flick to throw — Chiikawa runs back! 🤚', 2.6)
+  else if (next === 'grab') say('Pick up & flick to throw — Chiikawa runs back! 🤚', 2.6)
   SFX.beep()
 }
 modeBtns.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)))
@@ -941,13 +969,276 @@ function drawHandOverlay(hand, dt) {
   }
 }
 
+// ============================================================
+// Mosquito Defense Mode (Carrot Smack, Eye Lasers, Grenades!)
+// ============================================================
+let bugsActive = false
+let bugsKO = 0
+let bugSpawnTimer = 0.8
+let bugAttackTimer = 0.7
+let bugAttackIdx = 0
+const mosquitoes = []  // { x, y, vx, vy, r, wob, hp, alive, flyOut, deadTimer, scale }
+const eyeLasers = []   // { x1, y1, x2, y2, life }
+const carrotSwings = [] // { x, y, life, side }
+const grenades = []    // { x, y, vx, vy, tx, ty, life }
+const explosions = []  // { x, y, life, maxLife, label }
+
+function setBugsActive(on) {
+  bugsActive = on
+  koEl.hidden = !on
+  if (on) {
+    bugSpawnTimer = 0.25
+    bugAttackTimer = 0.85
+    mosquitoes.length = 0
+    spawnMosquito()
+    spawnMosquito()
+    say('Mosquito attack! Chiikawa will protect you! 🥕👁️💣', 2.8)
+  } else {
+    mosquitoes.length = 0
+    eyeLasers.length = 0
+    carrotSwings.length = 0
+    grenades.length = 0
+    explosions.length = 0
+  }
+}
+
+function spawnMosquito() {
+  const W = handFxCanvas.width || window.innerWidth
+  const H = handFxCanvas.height || window.innerHeight
+  const fromLeft = Math.random() > 0.5
+  const x = fromLeft ? -24 : W + 24
+  const y = 90 + Math.random() * (H * 0.48)
+  mosquitoes.push({
+    x, y,
+    vx: fromLeft ? 55 + Math.random() * 45 : -(55 + Math.random() * 45),
+    vy: (Math.random() - 0.5) * 35,
+    wob: Math.random() * 6.28,
+    alive: true,
+    deadTimer: 0,
+    rot: 0,
+  })
+}
+
+function killMosquito(m, label = 'BONK!') {
+  if (!m.alive) return
+  m.alive = false
+  m.deadTimer = 0.55
+  m.vx = (Math.random() > 0.5 ? 1 : -1) * 420
+  m.vy = -340
+  bugsKO++
+  koEl.textContent = `🦟 ${bugsKO}`
+  explosions.push({ x: m.x, y: m.y, life: 0.55, maxLife: 0.55, label })
+  love = clamp(love + 2, 0, 100)
+  updateHud()
+}
+
+function performBugAttack(target) {
+  if (!target || !target.alive || !pet.ready) return
+  const kind = bugAttackIdx % 3
+  bugAttackIdx++
+  const pc = getPetScreenCenter()
+  const eyes = getPetEyesScreen()
+
+  if (kind === 0) {
+    // 1. Giant Carrot Smack!
+    carrotSwings.push({
+      x: target.x,
+      y: target.y,
+      life: 0.42,
+      side: target.x >= pc.x ? 1 : -1,
+    })
+    pet.hopPhase = 0.95
+    SFX.bonk()
+    vibrate(25)
+    killMosquito(target, 'BONK! 🥕')
+    say('WHACK!! Carrot smash! 🥕', 1.5)
+  } else if (kind === 1) {
+    // 2. Anime Eye Lasers!
+    eyeLasers.push({ lx: eyes.left.x, ly: eyes.left.y, rx: eyes.right.x, ry: eyes.right.y, tx: target.x, ty: target.y, life: 0.36 })
+    pet.squash = 1.12
+    SFX.laser()
+    vibrate(20)
+    killMosquito(target, 'ZAP! ⚡')
+    say('PEW!! Eye lasers! 👁️', 1.5)
+  } else {
+    // 3. Cute Cartoon Grenade!
+    const dx = target.x - pc.x
+    const dy = target.y - pc.y
+    grenades.push({
+      x: pc.x, y: pc.y - 25,
+      vx: dx / 0.55,
+      vy: (dy - 0.5 * 620 * 0.55 * 0.55) / 0.55,
+      target,
+      life: 0.55,
+    })
+    pet.hopPhase = 0.6
+    SFX.throw()
+    say('Fire in the hole!! 💣', 1.4)
+  }
+}
+
+function updateAndDrawBugs(dt) {
+  const ctx = handFxCtx
+  const W = handFxCanvas.width, H = handFxCanvas.height
+  const t = performance.now() * 0.001
+
+  if (bugsActive) {
+    bugSpawnTimer -= dt
+    if (bugSpawnTimer <= 0 && mosquitoes.filter(m => m.alive).length < 4) {
+      spawnMosquito()
+      bugSpawnTimer = 1.65 + Math.random() * 1.1
+    }
+
+    bugAttackTimer -= dt
+    if (bugAttackTimer <= 0) {
+      const alive = mosquitoes.filter(m => m.alive)
+      if (alive.length > 0) {
+        // Pick closest to center
+        alive.sort((a, b) => Math.hypot(a.x - W / 2, a.y - H * 0.45) - Math.hypot(b.x - W / 2, b.y - H * 0.45))
+        performBugAttack(alive[0])
+        bugAttackTimer = 1.35
+      } else {
+        bugAttackTimer = 0.5
+      }
+    }
+  }
+
+  // Update & draw flying mosquitoes
+  for (let i = mosquitoes.length - 1; i >= 0; i--) {
+    const m = mosquitoes[i]
+    if (m.alive) {
+      // Buzz gently toward the user/center
+      const tx = W * 0.5 + Math.sin(t * 2.2 + m.wob) * W * 0.28
+      const ty = H * 0.34 + Math.cos(t * 3.1 + m.wob) * H * 0.14
+      m.vx += (tx - m.x) * 0.65 * dt
+      m.vy += (ty - m.y) * 0.65 * dt
+      m.vx *= 0.96
+      m.vy *= 0.96
+      m.x += (m.vx + Math.sin(t * 22 + m.wob) * 35) * dt
+      m.y += (m.vy + Math.cos(t * 26 + m.wob) * 35) * dt
+    } else {
+      m.vy += 880 * dt
+      m.x += m.vx * dt
+      m.y += m.vy * dt
+      m.rot += dt * 16
+      m.deadTimer -= dt
+      if (m.deadTimer <= 0) { mosquitoes.splice(i, 1); continue }
+    }
+    ctx.save()
+    ctx.translate(m.x, m.y)
+    ctx.rotate(m.rot)
+    if (m.vx > 0 && m.alive) ctx.scale(-1, 1)
+    ctx.font = '38px "Segoe UI Emoji","Apple Color Emoji",sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('🦟', 0, 0)
+    ctx.restore()
+  }
+
+  // Update & draw flying cartoon grenades
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const g = grenades[i]
+    g.vy += 620 * dt
+    g.x += g.vx * dt
+    g.y += g.vy * dt
+    g.life -= dt
+    if (g.life <= 0) {
+      SFX.boom()
+      vibrate([35, 25, 25])
+      killMosquito(g.target, 'BOOM! 💥')
+      // Splash any nearby mosquitoes!
+      mosquitoes.forEach(m => {
+        if (m.alive && Math.hypot(m.x - g.x, m.y - g.y) < 130) killMosquito(m, 'BOOM! 💥')
+      })
+      explosions.push({ x: g.x, y: g.y, life: 0.65, maxLife: 0.65, label: 'BOOM!! 💥', big: true })
+      grenades.splice(i, 1)
+      continue
+    }
+    ctx.save()
+    ctx.translate(g.x, g.y)
+    ctx.rotate(t * 14)
+    ctx.font = '34px "Segoe UI Emoji","Apple Color Emoji",sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('💣', 0, 0)
+    ctx.restore()
+  }
+
+  // Draw eye lasers!
+  for (let i = eyeLasers.length - 1; i >= 0; i--) {
+    const l = eyeLasers[i]
+    l.life -= dt
+    if (l.life <= 0) { eyeLasers.splice(i, 1); continue }
+    const a = Math.min(1, l.life / 0.25)
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.shadowColor = '#ff2a7f'
+    ctx.shadowBlur = 22
+    ctx.strokeStyle = `rgba(255, 55, 120, ${a})`
+    ctx.lineWidth = 14 * a
+    ctx.beginPath()
+    ctx.moveTo(l.lx, l.ly); ctx.lineTo(l.tx, l.ty)
+    ctx.moveTo(l.rx, l.ry); ctx.lineTo(l.tx, l.ty)
+    ctx.stroke()
+    ctx.strokeStyle = `rgba(255, 255, 255, ${a})`
+    ctx.lineWidth = 5 * a
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  // Draw carrot smack!
+  for (let i = carrotSwings.length - 1; i >= 0; i--) {
+    const c = carrotSwings[i]
+    c.life -= dt
+    if (c.life <= 0) { carrotSwings.splice(i, 1); continue }
+    const k = 1 - c.life / 0.42
+    ctx.save()
+    ctx.translate(c.x, c.y)
+    ctx.rotate(c.side * (-1.1 + k * 2.1))
+    ctx.font = '68px "Segoe UI Emoji","Apple Color Emoji",sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('🥕', 0, -10)
+    ctx.restore()
+  }
+
+  // Draw cartoon explosions / comic labels!
+  for (let i = explosions.length - 1; i >= 0; i--) {
+    const ex = explosions[i]
+    ex.life -= dt
+    if (ex.life <= 0) { explosions.splice(i, 1); continue }
+    const k = 1 - ex.life / ex.maxLife
+    const rad = (ex.big ? 95 : 46) * (0.4 + k * 0.9)
+    ctx.save()
+    ctx.globalAlpha = Math.max(0, 1 - k)
+    const gr = ctx.createRadialGradient(ex.x, ex.y, 4, ex.x, ex.y, rad)
+    gr.addColorStop(0, '#fff7a8')
+    gr.addColorStop(0.55, '#ff9ebb')
+    gr.addColorStop(1, 'rgba(255, 130, 180, 0)')
+    ctx.fillStyle = gr
+    ctx.beginPath()
+    ctx.arc(ex.x, ex.y, rad, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.font = `900 ${ex.big ? 28 : 20}px system-ui, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#fff'
+    ctx.strokeStyle = '#ff3b7f'
+    ctx.lineWidth = 4
+    ctx.strokeText(ex.label, ex.x, ex.y - k * 34)
+    ctx.fillText(ex.label, ex.x, ex.y - k * 34)
+    ctx.restore()
+  }
+}
+
 function handleHandGestures(dt) {
   if (!camActive || !gesturesEnabled || !handTracker.ready) {
     drawHandOverlay(null, dt)
+    updateAndDrawBugs(dt)
     return
   }
   const hand = handTracker.detect(videoEl, facingMode === 'user', dt)
   drawHandOverlay(hand, dt)
+  updateAndDrawBugs(dt)
 
   if (!hand) {
     if (pet.state === 'palm_sleep' || pet.state === 'scared' || pet.state === 'rock' || pet.state === 'freeze' || pet.state === 'hug') {
