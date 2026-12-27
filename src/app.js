@@ -8,9 +8,9 @@ import { HandTracker } from './hands.js'
 // ============================================================
 
 const FOODS = [
-  { id: 'berry',   emoji: '🍓', label: 'Клубничка', hunger: 22, love: 8 },
-  { id: 'cake',    emoji: '🍰', label: 'Тортик',    hunger: 32, love: 14 },
-  { id: 'onigiri', emoji: '🍙', label: 'Онигири',   hunger: 28, love: 10 },
+  { id: 'berry',   emoji: '🍓', label: 'Strawberry', hunger: 22, love: 8 },
+  { id: 'cake',    emoji: '🍰', label: 'Shortcake',  hunger: 32, love: 14 },
+  { id: 'onigiri', emoji: '🍙', label: 'Onigiri',    hunger: 28, love: 10 },
 ]
 
 const $ = id => document.getElementById(id)
@@ -124,7 +124,7 @@ const SFX = {
 // ============================================================
 async function startCamera(nextFacing = facingMode) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    say('Камера недоступна — включён уютный фон 🌳', 3.0)
+    say('Camera unavailable — switched to cozy meadow 🌳', 3.0)
     useFallbackBg()
     return false
   }
@@ -148,17 +148,17 @@ async function startCamera(nextFacing = facingMode) {
     flipCamBtn.hidden = false
     if (gesturesEnabled && !handTracker.ready && !handTracker.loading) {
       gestureBadge.hidden = false
-      gestureBadge.textContent = '✋ Загружаю трекинг рук…'
+      gestureBadge.textContent = '✋ Loading hand tracking…'
       handTracker.init().then(ok => {
         gestureBadge.textContent = ok
-          ? '✋ Покажи руку: щипок / ладонь / пистолетик'
-          : '✋ Трекинг рук недоступен'
+          ? '✋ Show hand: pinch / palm / finger gun'
+          : '✋ Hand tracking unavailable'
       })
     }
-    say('AR включён! Покажи руку в камеру или играй тапом 💖', 3.2)
+    say('AR is on! Show a hand gesture or play by touch 💖', 3.2)
     return true
   } catch (_) {
-    say('Нет доступа к камере — включён уютный фон 🌳', 3.0)
+    say('Camera permission denied — cozy meadow mode 🌳', 3.0)
     useFallbackBg()
     return false
   }
@@ -179,7 +179,7 @@ function stopCamera() {
 
 function useFallbackBg() {
   fallbackBg.classList.remove('hidden')
-  camToggleBtn.textContent = '🌳 Фон'
+  camToggleBtn.textContent = '🌳 Cozy'
 }
 
 // ============================================================
@@ -392,7 +392,7 @@ new GLTFLoader().load(
   undefined,
   err => {
     console.error('chiikawa.glb error:', err)
-    loadingEl.textContent = 'Не удалось загрузить 3D модель'
+    loadingEl.textContent = 'Failed to load 3D model'
   }
 )
 
@@ -451,7 +451,7 @@ function doPetEffect() {
     SFX.pet()
     vibrate(14)
     petHeartCooldown = 0.42
-    say('Мурр… Чиикава любит, когда его гладят! 💖', 1.8)
+    say('Purr… Chiikawa loves gentle pets! 💖', 1.8)
   }
   updateHud()
 }
@@ -477,7 +477,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
     grabRing.hidden = false
     grabRing.style.left = `${e.clientX}px`
     grabRing.style.top = `${e.clientY}px`
-    say('Отпусти со взмахом, чтобы бросить! Он прибежит обратно 🐾', 2.2)
+    say('Flick & release to throw! It will run back 🐾', 2.2)
   } else if (mode === 'pet') {
     doPetEffect()
   }
@@ -538,7 +538,7 @@ function releasePointer() {
     updateHud()
     SFX.throw()
     vibrate(20)
-    say('Уииии! Полетели! 🎾', 1.9)
+    say('Wheeee! Off we go! 🎾', 1.9)
   }
 }
 renderer.domElement.addEventListener('pointerup', releasePointer)
@@ -594,9 +594,9 @@ function endFoodDrag(e) {
     vibrate([18, 40, 18])
     burst(pet.pos.x, pet.pos.y + 0.95, pet.pos.z, 'heart', 5)
     burst(pet.pos.x, pet.pos.y + 0.85, pet.pos.z, 'crumb', 4)
-    say(`Ням-ням! ${selectedFood.label} — объедение! ${selectedFood.emoji}`, 2.5)
+    say(`Yummy! ${selectedFood.label} is delicious! ${selectedFood.emoji}`, 2.5)
   } else {
-    say('Поднеси вкусняшку прямо к ротику Чиикавы! 🍓', 2.0)
+    say('Bring the treat right up to Chiikawa’s mouth! 🍓', 2.0)
   }
 }
 
@@ -621,9 +621,9 @@ function setMode(next) {
   mode = next
   modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === next))
   feedTray.hidden = next !== 'feed'
-  if (next === 'pet') say('Гладь пальцем по Чиикаве! 💖', 2.2)
-  else if (next === 'feed') say('Потяни вкусняшку к ротику Чиикавы! 🍓', 2.4)
-  else say('Хватай Чиикаву, носи в руке и кидай — он вернётся! 🤚', 2.6)
+  if (next === 'pet') say('Stroke across Chiikawa to pet! 💖', 2.2)
+  else if (next === 'feed') say('Drag a treat to Chiikawa’s mouth! 🍓', 2.4)
+  else say('Pick up & flick to throw — Chiikawa runs back! 🤚', 2.6)
   SFX.beep()
 }
 modeBtns.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)))
@@ -637,7 +637,7 @@ startCozyBtn.addEventListener('click', () => {
   ensureAudio()
   startOverlay.hidden = true
   useFallbackBg()
-  say('Уютный режим включён! Глади, корми или кидай Чиикаву 💖', 3.0)
+  say('Cozy mode! Pet, feed, or throw Chiikawa 💖', 3.0)
 })
 
 camToggleBtn.addEventListener('click', async () => {
@@ -654,15 +654,15 @@ flipCamBtn.addEventListener('click', async () => {
 gesturesBtn.addEventListener('click', async () => {
   ensureAudio()
   gesturesEnabled = !gesturesEnabled
-  gesturesBtn.textContent = gesturesEnabled ? '✋ Жесты' : '✋ Выкл'
+  gesturesBtn.textContent = gesturesEnabled ? '✋ Gestures' : '✋ Off'
   if (gesturesEnabled && camActive) {
     gestureBadge.hidden = false
     if (!handTracker.ready && !handTracker.loading) {
-      gestureBadge.textContent = '✋ Загружаю трекинг рук…'
+      gestureBadge.textContent = '✋ Loading hand tracking…'
       const ok = await handTracker.init()
       gestureBadge.textContent = ok
-        ? '✋ Покажи руку: щипок / ладонь / пистолетик'
-        : '✋ Трекинг рук недоступен'
+        ? '✋ Show hand: pinch / palm / finger gun'
+        : '✋ Hand tracking unavailable'
     }
   } else {
     gestureBadge.hidden = true
@@ -687,7 +687,7 @@ centerBtn.addEventListener('click', () => {
   pet.state = 'idle'
   pet.hopPhase = 0.8
   SFX.arrive()
-  say('Чиикава снова прямо перед тобой! ✨', 1.8)
+  say('Chiikawa is back in front of you! ✨', 1.8)
 })
 
 // ============================================================
@@ -722,7 +722,7 @@ function fireFingerGun(hand) {
     SFX.dodge()
     burst(pet.pos.x, pet.pos.y + 1.05, pet.pos.z, 'shock', 1)
     burst(pet.pos.x, pet.pos.y + 0.3, pet.pos.z, 'puff', 3)
-    say('Вжух! Чиикава увернулся! 😲💨', 1.6)
+    say('Whoosh! Chiikawa dodged it! 😲💨', 1.6)
   }
 }
 
@@ -875,14 +875,14 @@ function handleHandGestures(dt) {
       pet.targetScale = 1
       pet.state = 'returning'
     }
-    gestureBadge.textContent = '✋ Покажи руку: щипок / ладонь / пистолетик'
+    gestureBadge.textContent = '✋ Show hand: pinch / palm / finger gun'
     return
   }
 
   const W = handFxCanvas.width, H = handFxCanvas.height
 
   if (hand.gesture === 'pinch') {
-    gestureBadge.textContent = '🤏 Щипок — возьми и брось Чиикаву!'
+    gestureBadge.textContent = '🤏 Pinch — grab & throw Chiikawa!'
     const px = hand.pinchPoint.x * W, py = hand.pinchPoint.y * H
     const pt = screenToPlane(px, py, 0)
     if (!handHoldingPet && pet.ready && pet.state !== 'thrown') {
@@ -924,7 +924,7 @@ function handleHandGestures(dt) {
     }
 
     if (hand.gesture === 'palm') {
-      gestureBadge.textContent = '✋ Ладонь — Чиикава уснул на твоей руке 💤'
+      gestureBadge.textContent = '✋ Open palm — Chiikawa is sleeping on your hand 💤'
       const px = hand.palmCenter.x * W, py = hand.palmCenter.y * H
       const pt = screenToPlane(px, py, 0)
       if (pet.ready && pet.state !== 'thrown' && pet.state !== 'held') {
@@ -940,7 +940,7 @@ function handleHandGestures(dt) {
         }
       }
     } else if (hand.gesture === 'gun') {
-      gestureBadge.textContent = '👉 Пистолетик! Дёрни пальцем, чтобы выстрелить!'
+      gestureBadge.textContent = '👉 Finger gun! Flick your finger to shoot!'
       if (pet.ready && pet.state !== 'thrown' && pet.state !== 'held' && pet.state !== 'dodge') {
         pet.state = 'scared'
         pet.targetScale = 1
@@ -955,7 +955,7 @@ function handleHandGestures(dt) {
         fireFingerGun(hand)
       }
     } else {
-      gestureBadge.textContent = '✋ Покажи руку: щипок / ладонь / пистолетик'
+      gestureBadge.textContent = '✋ Show hand: pinch / palm / finger gun'
       if (pet.state === 'palm_sleep' || pet.state === 'scared') {
         pet.targetScale = 1
         pet.state = 'returning'
@@ -1047,7 +1047,7 @@ function tick(now) {
       if (pet.stateTimer <= 0) {
         pet.tiltZ = 0
         pet.state = 'returning'
-        say('Бегу обратно к тебе! 🐾', 2.0)
+        say('Running back to you! 🐾', 2.0)
       }
     } else if (pet.state === 'returning') {
       setAnim('walk', 1.65)
@@ -1060,7 +1060,7 @@ function tick(now) {
         pet.hopPhase = 1.0
         SFX.arrive()
         burst(0, 1.1, 0, 'heart', 5)
-        say('Я вернулся! Поиграем ещё? 💖', 2.2)
+        say('I’m back! Play again? 💖', 2.2)
       } else {
         const speed = 1.95
         const step = Math.min(dist, speed * dt)

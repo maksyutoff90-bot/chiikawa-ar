@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='24' fill='%23fff8fb' stroke='%23ff9ebb' stroke-width='4'/><circle cx='18' cy='16' r='8' fill='%23fff8fb' stroke='%23ff9ebb' stroke-width='4'/><circle cx='46' cy='16' r='8' fill='%23fff8fb' stroke='%23ff9ebb' stroke-width='4'/><circle cx='24' cy='34' r='3' fill='%234a3142'/><circle cx='40' cy='34' r='3' fill='%234a3142'/></svg>">
-<title>Chiikawa AR · Играй вживую</title>
+<title>Chiikawa AR · Play in Real Life</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   html, body {
@@ -215,7 +215,7 @@
 <div id="fallbackBg"></div>
 <div id="stage"></div>
 <canvas id="handFx"></canvas>
-<div id="gestureBadge" hidden>✋ Жесты включены</div>
+<div id="gestureBadge" hidden>✋ Gestures on</div>
 
 <div class="top-hud">
   <div class="pill-group">
@@ -224,11 +224,11 @@
     <span class="pill" id="throwsEl">🎾 0</span>
   </div>
   <div class="pill-group">
-    <button class="pill pill-btn" id="gesturesBtn" title="Отслеживание рук">✋ Жесты</button>
-    <button class="pill pill-btn" id="flipCamBtn" title="Сменить камеру" hidden>🔄</button>
-    <button class="pill pill-btn" id="camToggleBtn">🌳 Фон</button>
-    <button class="pill pill-btn" id="centerBtn" title="Вернуть в центр">↻</button>
-    <button class="pill pill-btn" id="muteBtn" title="Звук">🔊</button>
+    <button class="pill pill-btn" id="gesturesBtn" title="Hand tracking">✋ Gestures</button>
+    <button class="pill pill-btn" id="flipCamBtn" title="Switch camera" hidden>🔄</button>
+    <button class="pill pill-btn" id="camToggleBtn">🌳 Cozy</button>
+    <button class="pill pill-btn" id="centerBtn" title="Re-center">↻</button>
+    <button class="pill pill-btn" id="muteBtn" title="Sound">🔊</button>
   </div>
 </div>
 
@@ -236,29 +236,29 @@
 
 <div class="bottom-dock">
   <div class="feed-tray" id="feedTray" hidden>
-    <button class="food-chip active" data-food="berry">🍓 Клубничка</button>
-    <button class="food-chip" data-food="cake">🍰 Тортик</button>
-    <button class="food-chip" data-food="onigiri">🍙 Онигири</button>
+    <button class="food-chip active" data-food="berry">🍓 Berry</button>
+    <button class="food-chip" data-food="cake">🍰 Cake</button>
+    <button class="food-chip" data-food="onigiri">🍙 Onigiri</button>
   </div>
   <div class="mode-bar">
-    <button class="mode-btn" data-mode="pet"><span class="ico">💗</span><span>Гладить</span></button>
-    <button class="mode-btn" data-mode="feed"><span class="ico">🍓</span><span>Кормить</span></button>
-    <button class="mode-btn active" data-mode="grab"><span class="ico">🤚</span><span>Взять / кинуть</span></button>
+    <button class="mode-btn" data-mode="pet"><span class="ico">💗</span><span>Pet</span></button>
+    <button class="mode-btn" data-mode="feed"><span class="ico">🍓</span><span>Feed</span></button>
+    <button class="mode-btn active" data-mode="grab"><span class="ico">🤚</span><span>Grab / Throw</span></button>
   </div>
 </div>
 
 <div id="foodGhost" hidden>🍓</div>
 <div id="grabRing" hidden></div>
-<div id="loading">Загрузка 3D Чиикавы…</div>
+<div id="loading">Loading 3D Chiikawa…</div>
 
 <div id="startOverlay">
   <div class="start-card">
     <div class="hero-ico">🐾</div>
     <h1>Chiikawa AR</h1>
-    <p>Гладь пальцем, корми с рук, бери и бросай! А в <b>AR-камере</b> работают <b>реальные жесты рук</b>:<br>🤏 щипок — взять · ✋ ладонь — спит на руке · 👉 пистолетик — стреляй, а он уворачивается!</p>
+    <p>Pet, hand-feed, pick up &amp; throw Chiikawa! In <b>AR camera</b> mode, use <b>real hand gestures</b>:<br>🤏 pinch to grab · ✋ palm to sleep · 👉 finger gun — shoot &amp; watch it dodge!</p>
     <div class="start-btns">
-      <button class="big-btn primary" id="startCamBtn">📷 Включить AR-камеру</button>
-      <button class="big-btn secondary" id="startCozyBtn">🌳 Играть на уютной полянке</button>
+      <button class="big-btn primary" id="startCamBtn">📷 Start AR Camera</button>
+      <button class="big-btn secondary" id="startCozyBtn">🌳 Play in Cozy Meadow</button>
     </div>
   </div>
 </div>

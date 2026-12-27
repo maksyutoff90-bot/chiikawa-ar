@@ -1,7 +1,7 @@
 {
   "name": "Chiikawa AR",
   "short_name": "Chiikawa AR",
-  "description": "AR игра с 3D Chiikawa: гладь, корми с рук, бери и бросай — он возвращается!",
+  "description": "3D Chiikawa AR game: pet, hand-feed, grab & throw, plus real hand gestures!",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
