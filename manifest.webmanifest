@@ -1,0 +1,11 @@
+{
+  "name": "Chiikawa AR",
+  "short_name": "Chiikawa AR",
+  "description": "AR игра с 3D Chiikawa: гладь, корми с рук, бери и бросай — он возвращается!",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffeef5",
+  "theme_color": "#ffd6e8"
+}

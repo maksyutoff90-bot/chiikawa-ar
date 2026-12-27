@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ffd6e8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='24' fill='%23fff8fb' stroke='%23ff9ebb' stroke-width='4'/><circle cx='18' cy='16' r='8' fill='%23fff8fb' stroke='%23ff9ebb' stroke-width='4'/><circle cx='46' cy='16' r='8' fill='%23fff8fb' stroke='%23ff9ebb' stroke-width='4'/><circle cx='24' cy='34' r='3' fill='%234a3142'/><circle cx='40' cy='34' r='3' fill='%234a3142'/></svg>">
+<title>Chiikawa AR · Играй вживую</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #4f2f43; background: #ffeef5; touch-action: none;
+  }
+
+  /* Camera AR video backdrop */
+  #camVideo {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; z-index: 0; background: #1a1522;
+  }
+  #camVideo[hidden] { display: none; }
+
+  /* Cozy fallback meadow backdrop when camera is off */
+  #fallbackBg {
+    position: fixed; inset: 0; z-index: 0;
+    background:
+      radial-gradient(ellipse 140% 55% at 50% 96%, #9ce092 0%, #7cc978 52%, transparent 53%),
+      radial-gradient(ellipse 90% 42% at 22% 88%, #b3e8a5 0%, #96d98c 65%, transparent 66%),
+      radial-gradient(ellipse 95% 44% at 82% 88%, #a7e39c 0%, #89d180 65%, transparent 66%),
+      linear-gradient(180deg, #9ed8ff 0%, #d9f1ff 50%, #fff4e0 72%);
+  }
+  #fallbackBg.hidden { display: none; }
+
+  #stage {
+    position: fixed; inset: 0; z-index: 1; touch-action: none;
+  }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+
+  /* HUD */
+  .top-hud {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    z-index: 5; pointer-events: none;
+  }
+  .pill-group { display: flex; gap: 6px; align-items: center; pointer-events: auto; }
+  .pill {
+    background: rgba(255, 255, 255, 0.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: 6px 11px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 800; color: #542d45;
+    box-shadow: 0 4px 14px rgba(55, 28, 48, 0.16);
+    border: 1.5px solid rgba(255, 255, 255, 0.9);
+  }
+  .pill-btn {
+    cursor: pointer; font-family: inherit;
+    transition: transform 0.12s, background 0.15s;
+  }
+  .pill-btn:hover { background: #fff; transform: translateY(-1px); }
+  .pill-btn:active { transform: scale(0.94); }
+
+  #statusMsg {
+    position: fixed; left: 50%; bottom: 172px; transform: translate(-50%, 10px);
+    background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px);
+    padding: 7px 15px; border-radius: 999px;
+    font-size: 13px; font-weight: 700; color: #4f2b40;
+    box-shadow: 0 6px 18px rgba(50, 25, 42, 0.18);
+    max-width: 90vw; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s;
+    z-index: 6;
+  }
+  #statusMsg.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* Bottom AR Dock */
+  .bottom-dock {
+    position: fixed;
+    left: 50%;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    z-index: 6; width: min(440px, 94vw);
+  }
+
+  .feed-tray {
+    display: flex; gap: 10px;
+    background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(12px);
+    padding: 8px 12px; border-radius: 999px;
+    border: 2px solid #fff;
+    box-shadow: 0 8px 22px rgba(60, 30, 50, 0.2);
+  }
+  .feed-tray[hidden] { display: none; }
+  .food-chip {
+    border: 2px solid transparent; background: #fff4f8;
+    border-radius: 999px; padding: 6px 12px;
+    font-family: inherit; font-size: 13px; font-weight: 800; color: #542d45;
+    display: flex; align-items: center; gap: 5px;
+    cursor: grab; touch-action: none;
+    transition: transform 0.12s, border-color 0.15s;
+  }
+  .food-chip.active { border-color: #ff8fab; background: #fff; }
+  .food-chip:active { cursor: grabbing; transform: scale(0.95); }
+
+  .mode-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%;
+    background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(12px);
+    padding: 7px; border-radius: 26px;
+    border: 2px solid rgba(255, 255, 255, 0.92);
+    box-shadow: 0 10px 28px rgba(55, 28, 48, 0.22);
+  }
+  .mode-btn {
+    border: 0; border-radius: 20px; padding: 11px 6px;
+    font-family: inherit; font-size: 13px; font-weight: 800; color: #5d364d;
+    background: transparent; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    transition: background 0.18s, transform 0.12s, color 0.18s;
+  }
+  .mode-btn span.ico { font-size: 20px; line-height: 1; }
+  .mode-btn.active {
+    background: linear-gradient(135deg, #ffd166, #ff9ebb);
+    color: #4f2238;
+    box-shadow: 0 4px 12px rgba(235, 118, 158, 0.3);
+  }
+  .mode-btn:active { transform: scale(0.95); }
+
+  /* Floating draggable food ghost */
+  #foodGhost {
+    position: fixed; pointer-events: none; z-index: 15;
+    font-size: 52px; transform: translate(-50%, -50%);
+    filter: drop-shadow(0 8px 14px rgba(50, 20, 40, 0.3));
+    transition: transform 0.12s;
+  }
+  #foodGhost.near { transform: translate(-50%, -50%) scale(1.22); }
+  #foodGhost[hidden] { display: none; }
+
+  /* Floating hand grab indicator */
+  #grabRing {
+    position: fixed; pointer-events: none; z-index: 12;
+    width: 68px; height: 68px; border-radius: 50%;
+    border: 3px dashed rgba(255, 120, 165, 0.9);
+    background: rgba(255, 255, 255, 0.2);
+    transform: translate(-50%, -50%);
+  }
+  #grabRing[hidden] { display: none; }
+
+  /* Loading & Start Overlay */
+  #loading {
+    position: fixed; inset: 0; z-index: 25;
+    display: grid; place-items: center;
+    background: linear-gradient(180deg, #ffe3ee, #fff7e6);
+    color: #6b4059; font-weight: 800; font-size: 16px;
+    transition: opacity 0.35s ease;
+  }
+  #loading.hide { opacity: 0; pointer-events: none; }
+
+  #startOverlay {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+    background: rgba(58, 30, 50, 0.35); backdrop-filter: blur(8px);
+  }
+  #startOverlay[hidden] { display: none; }
+  .start-card {
+    width: min(390px, 94vw); text-align: center;
+    background: linear-gradient(170deg, #fffdfd, #ffe9f2 65%, #fff5dc);
+    border-radius: 34px; padding: 26px 22px 24px;
+    border: 4px solid #fff;
+    box-shadow: 0 24px 60px rgba(55, 24, 46, 0.3);
+  }
+  .start-card .hero-ico { font-size: 56px; margin-bottom: 6px; }
+  .start-card h1 { margin: 0 0 8px; font-size: 24px; font-weight: 900; color: #522841; }
+  .start-card p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.5; color: #694159; }
+  .start-btns { display: flex; flex-direction: column; gap: 10px; }
+  .big-btn {
+    border: 0; border-radius: 20px; padding: 13px 16px;
+    font-family: inherit; font-size: 15px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 6px 16px rgba(155, 78, 118, 0.22);
+    transition: transform 0.12s;
+  }
+  .big-btn:active { transform: scale(0.96); }
+  .big-btn.primary {
+    background: linear-gradient(135deg, #ffd166, #ff9ebb); color: #4f2238;
+  }
+  .big-btn.secondary {
+    background: #fff; color: #5b334b; border: 2px solid #ffd1e2;
+  }
+</style>
+</head>
+<body>
+<video id="camVideo" playsinline autoplay muted hidden></video>
+<div id="fallbackBg"></div>
+<div id="stage"></div>
+
+<div class="top-hud">
+  <div class="pill-group">
+    <span class="pill" id="loveEl">💖 80%</span>
+    <span class="pill" id="hungerEl">🍓 78%</span>
+    <span class="pill" id="throwsEl">🎾 0</span>
+  </div>
+  <div class="pill-group">
+    <button class="pill pill-btn" id="camToggleBtn">🌳 Фон</button>
+    <button class="pill pill-btn" id="centerBtn" title="Вернуть в центр">↻</button>
+    <button class="pill pill-btn" id="muteBtn" title="Звук">🔊</button>
+  </div>
+</div>
+
+<div id="statusMsg"></div>
+
+<div class="bottom-dock">
+  <div class="feed-tray" id="feedTray" hidden>
+    <button class="food-chip active" data-food="berry">🍓 Клубничка</button>
+    <button class="food-chip" data-food="cake">🍰 Тортик</button>
+    <button class="food-chip" data-food="onigiri">🍙 Онигири</button>
+  </div>
+  <div class="mode-bar">
+    <button class="mode-btn" data-mode="pet"><span class="ico">💗</span><span>Гладить</span></button>
+    <button class="mode-btn" data-mode="feed"><span class="ico">🍓</span><span>Кормить</span></button>
+    <button class="mode-btn active" data-mode="grab"><span class="ico">🤚</span><span>Взять / кинуть</span></button>
+  </div>
+</div>
+
+<div id="foodGhost" hidden>🍓</div>
+<div id="grabRing" hidden></div>
+<div id="loading">Загрузка 3D Чиикавы…</div>
+
+<div id="startOverlay">
+  <div class="start-card">
+    <div class="hero-ico">🐾</div>
+    <h1>Chiikawa AR</h1>
+    <p>Гладь Чиикаву пальцем, корми вкусняшками прямо с рук, бери на руки и бросай — он весело отскочит и прибежит обратно!</p>
+    <div class="start-btns">
+      <button class="big-btn primary" id="startCamBtn">📷 Включить AR-камеру</button>
+      <button class="big-btn secondary" id="startCozyBtn">🌳 Играть на уютной полянке</button>
+    </div>
+  </div>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>
